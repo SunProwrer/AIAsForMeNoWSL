@@ -1,5 +1,6 @@
-__рycache__/
+__pycache__/
 *.py[cod]
 .venv/
+venv/
 
 /documents/
