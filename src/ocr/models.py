@@ -17,6 +17,9 @@ class PageResult:
         source: Источник текста — "text_layer" (текстовый слой) или "ocr" (распознавание).
         confidence: Уверенность OCR (0-100), None для текстового слоя.
         char_count: Количество символов в тексте.
+        raw_text: Исходный текст страницы до очистки (с переносами строк).
+            Нужен для чанкинга с точными смещениями; в JSON по умолчанию
+            не попадает. None для страниц, обработанных только OCR.
     """
 
     page_number: int
@@ -24,6 +27,7 @@ class PageResult:
     source: Literal["text_layer", "ocr"]
     confidence: float | None = None
     char_count: int = 0
+    raw_text: str | None = None
 
     def __post_init__(self) -> None:
         if self.char_count == 0:
@@ -46,25 +50,35 @@ class DocumentResult:
         """Вернуть текст всех страниц, разделённый пустыми строками."""
         return "\n\n".join(page.text for page in self.pages)
 
-    def to_dict(self) -> dict:
-        """Преобразовать результат в словарь."""
-        return {
-            "file_name": self.file_name,
-            "pages": [
-                {
-                    "page_number": p.page_number,
-                    "text": p.text,
-                    "source": p.source,
-                    "confidence": p.confidence,
-                    "char_count": p.char_count,
-                }
-                for p in self.pages
-            ],
-        }
+    def to_dict(self, include_raw: bool = False) -> dict:
+        """Преобразовать результат в словарь.
 
-    def to_json(self, **kwargs) -> str:
+        Args:
+            include_raw: Включать ли исходный ``raw_text`` страниц.
+                По умолчанию False, чтобы не раздувать JSON.
+        """
+        pages = []
+        for p in self.pages:
+            page_data = {
+                "page_number": p.page_number,
+                "text": p.text,
+                "source": p.source,
+                "confidence": p.confidence,
+                "char_count": p.char_count,
+            }
+            if include_raw:
+                page_data["raw_text"] = p.raw_text
+            pages.append(page_data)
+
+        return {"file_name": self.file_name, "pages": pages}
+
+    def to_json(self, include_raw: bool = False, **kwargs) -> str:
         """Сериализовать результат в JSON-строку.
 
-        Принимает те же аргументы, что и ``json.dumps``.
+        Args:
+            include_raw: Включать ли исходный ``raw_text`` страниц.
+            **kwargs: Аргументы ``json.dumps``.
         """
-        return json.dumps(self.to_dict(), ensure_ascii=False, **kwargs)
+        return json.dumps(
+            self.to_dict(include_raw=include_raw), ensure_ascii=False, **kwargs
+        )

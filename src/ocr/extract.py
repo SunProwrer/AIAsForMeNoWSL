@@ -52,6 +52,7 @@ def extract_text_page(page: fitz.Page, page_number: int = 1) -> PageResult:
         source="text_layer",
         confidence=None,
         char_count=len(cleaned),
+        raw_text=raw_text,
     )
 
 

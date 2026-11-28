@@ -64,6 +64,20 @@ class TestDocumentResult(unittest.TestCase):
         self.assertEqual(parsed["file_name"], "test.pdf")
         self.assertEqual(len(parsed["pages"]), 2)
 
+    def test_to_dict_include_raw(self):
+        page = PageResult(
+            page_number=1,
+            text="Текст",
+            source="text_layer",
+            raw_text="Текст\n",
+        )
+        doc = DocumentResult(file_name="x.pdf", pages=[page])
+        self.assertNotIn("raw_text", doc.to_dict()["pages"][0])
+        self.assertEqual(
+            doc.to_dict(include_raw=True)["pages"][0]["raw_text"], "Текст\n"
+        )
+        self.assertIn('"raw_text"', doc.to_json(include_raw=True))
+
 
 class TestHasTextLayer(unittest.TestCase):
     def test_page_with_enough_text(self):
@@ -164,6 +178,15 @@ class TestExtractTextPage(unittest.TestCase):
         self.assertEqual(result.text, "")
         self.assertEqual(result.char_count, 0)
         self.assertEqual(result.page_number, 3)
+        self.assertEqual(result.raw_text, "")
+
+    def test_raw_text_preserved(self):
+        mock_page = MagicMock(spec=fitz.Page)
+        raw = "Первая строка.\nВторая строка."
+        mock_page.get_text.return_value = raw
+        result = extract_text_page(mock_page, page_number=1)
+        self.assertEqual(result.raw_text, raw)
+        self.assertEqual(result.text, "Первая строка. Вторая строка.")
 
 
 class TestExtractTextPdf(unittest.TestCase):
