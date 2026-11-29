@@ -15,7 +15,15 @@ from ..ocr.pipeline import process_pdf
 from .chunking import ChunkingConfig, chunk_document
 from .generate import DEFAULT_MIX, GenerationConfig, generate_questions
 from .llm import ChatClient, LLMError, make_client
-from .models import QuestionSet, QuestionType
+from .models import (
+    Chunk,
+    Question,
+    QuestionPurpose,
+    QuestionSet,
+    QuestionType,
+    SourceBundle,
+    SourcePage,
+)
 from .prompts import PROMPT_VERSION
 from .rank import select_questions
 from .topics import extract_topics
@@ -24,12 +32,50 @@ from .validate import evaluate_rules, judge_questions
 logger = logging.getLogger(__name__)
 
 
+def _source_pages(result: DocumentResult) -> dict[int, SourcePage]:
+    """Вернуть тексты страниц в координатах, используемых чанкингом."""
+    pages: dict[int, SourcePage] = {}
+    for page in result.pages:
+        use_raw = page.raw_text is not None
+        pages[page.page_number] = SourcePage(
+            page_number=page.page_number,
+            text=page.raw_text if use_raw else page.text,
+            source=page.source,
+            coordinate_space="raw_text" if use_raw else "page_text",
+        )
+    return pages
+
+
+def _build_sources(
+    result: DocumentResult,
+    chunks: list[Chunk],
+    selected: list[Question],
+) -> SourceBundle:
+    """Сохранить только чанки и страницы, нужные итоговым вопросам."""
+    selected_ids = {question.chunk_id for question in selected}
+    used_chunks = [chunk for chunk in chunks if chunk.id in selected_ids]
+    pages = _source_pages(result)
+    used_page_numbers = sorted(
+        {
+            span.page_number
+            for chunk in used_chunks
+            for span in chunk.spans
+            if span.page_number in pages
+        }
+    )
+    return SourceBundle(
+        chunks=used_chunks,
+        pages=[pages[number] for number in used_page_numbers],
+    )
+
+
 @dataclass
 class AnalysisConfig:
     """Настройки анализа и генерации.
 
     Attributes:
-        mode: Режим промптов — "marketing" или "sociology".
+        mode: Предметная область — "marketing" или "sociology".
+        purpose: "knowledge_check" или исследовательский "survey".
         total_questions: Сколько итоговых вопросов вернуть.
         mix: Желаемое распределение по типам.
         language: Язык вопросов.
@@ -53,6 +99,7 @@ class AnalysisConfig:
     min_neutrality: float = 0.6
     chunking: ChunkingConfig = field(default_factory=ChunkingConfig)
     generation_max_tokens: int = 3500
+    purpose: QuestionPurpose = "knowledge_check"
 
 
 def analyze_document(
@@ -74,6 +121,8 @@ def analyze_document(
     config = config or AnalysisConfig()
     if config.mode not in ("marketing", "sociology"):
         raise ValueError("mode должен быть 'marketing' или 'sociology'.")
+    if config.purpose not in ("knowledge_check", "survey"):
+        raise ValueError("purpose должен быть 'knowledge_check' или 'survey'.")
     client = client or make_client()
 
     started = time.monotonic()
@@ -84,17 +133,26 @@ def analyze_document(
         "pages": len(result.pages),
     }
     if not chunks:
-        return QuestionSet(
-            document=document_meta,
-            meta={
-                "mode": config.mode,
-                "prompt_version": PROMPT_VERSION,
-                "chunks": 0,
-                "generated": 0,
-                "selected": 0,
-                "elapsed_seconds": round(time.monotonic() - started, 2),
-            },
-        )
+        meta = {
+            "mode": config.mode,
+            "purpose": config.purpose,
+            "language": config.language,
+            "model": getattr(getattr(client, "config", None), "model", None),
+            "prompt_version": PROMPT_VERSION,
+            "chunks": 0,
+            "generated": 0,
+            "valid": 0,
+            "selected": 0,
+            "use_judge": config.use_judge,
+            "judge_failed": 0,
+            "dropped": 0,
+            "degraded": config.total_questions > 0,
+            "elapsed_seconds": round(time.monotonic() - started, 2),
+        }
+        usage = getattr(client, "usage", None)
+        if usage:
+            meta["usage"] = dict(usage)
+        return QuestionSet(document=document_meta, meta=meta)
 
     topics, concepts = extract_topics(
         chunks, client, language=config.language, max_chunks=config.max_chunks
@@ -111,6 +169,7 @@ def analyze_document(
         max_chunks=config.max_chunks,
         seed=config.seed,
         max_tokens=config.generation_max_tokens,
+        purpose=config.purpose,
     )
     candidates = generate_questions(
         chunks,
@@ -121,11 +180,16 @@ def analyze_document(
     )
 
     chunks_by_id = {chunk.id: chunk.text for chunk in chunks}
+    chunk_models = {chunk.id: chunk for chunk in chunks}
+    source_pages = _source_pages(result)
     for question in candidates:
         evaluate_rules(
             question,
             chunks_by_id.get(question.chunk_id, ""),
+            purpose=config.purpose,
             min_neutrality=config.min_neutrality,
+            chunk=chunk_models[question.chunk_id],
+            source_pages=source_pages,
         )
 
     if config.use_judge and candidates:
@@ -133,6 +197,9 @@ def analyze_document(
             [question for question in candidates if question.valid],
             chunks_by_id,
             client,
+            mode=config.mode,
+            purpose=config.purpose,
+            min_neutrality=config.min_neutrality,
         )
 
     selected = select_questions(
@@ -141,9 +208,13 @@ def analyze_document(
     for index, question in enumerate(selected, start=1):
         question.id = f"q-{index:04d}"
 
+    judge_failed = sum(
+        question.review_status == "failed" for question in candidates
+    )
     model = getattr(getattr(client, "config", None), "model", None)
     meta = {
         "mode": config.mode,
+        "purpose": config.purpose,
         "language": config.language,
         "model": model,
         "prompt_version": PROMPT_VERSION,
@@ -152,6 +223,15 @@ def analyze_document(
         "valid": sum(1 for question in candidates if question.valid),
         "selected": len(selected),
         "use_judge": config.use_judge,
+        "judge_failed": judge_failed,
+        "dropped": len(candidates) - len(selected),
+        "degraded": bool(
+            judge_failed
+            or (
+                config.total_questions > 0
+                and len(selected) < config.total_questions
+            )
+        ),
         "elapsed_seconds": round(time.monotonic() - started, 2),
     }
     usage = getattr(client, "usage", None)
@@ -160,6 +240,7 @@ def analyze_document(
 
     return QuestionSet(
         document=document_meta,
+        sources=_build_sources(result, chunks, selected),
         questions=selected,
         topics=topics,
         concepts=concepts,
@@ -188,6 +269,12 @@ def main() -> int:
     parser.add_argument(
         "--mode", choices=("marketing", "sociology"), default="marketing"
     )
+    parser.add_argument(
+        "--purpose",
+        choices=("knowledge_check", "survey"),
+        default="knowledge_check",
+        help="Проверка знания документа или исследовательский опрос.",
+    )
     parser.add_argument("--questions", type=int, default=12)
     parser.add_argument("--language", default="ru")
     parser.add_argument("--max-chunks", type=int, default=4)
@@ -202,6 +289,7 @@ def main() -> int:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     config = AnalysisConfig(
         mode=args.mode,
+        purpose=args.purpose,
         total_questions=args.questions,
         language=args.language,
         use_judge=not args.no_judge,

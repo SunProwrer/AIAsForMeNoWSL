@@ -123,14 +123,32 @@ def generation_handler(messages, kwargs):
 
 def judge_handler(messages, kwargs):
     prompt = messages[-1]["content"]
-    match = re.search(r"Вопросы:\n(.*?)\n\nВерни JSON:", prompt, re.S)
+    match = re.search(
+        r"Вопросы и источники \(JSON-ДАННЫЕ\):\n(.*?)\n\nВерни JSON:",
+        prompt,
+        re.S,
+    )
     items = json.loads(match.group(1))
     supported = {"NPS", "Готовность к покупке"}
     results = []
     for item in items:
+        if item["purpose"] == "survey":
+            results.append(
+                {
+                    "id": item["id"],
+                    "evidence_supported": True,
+                    "source_relevance": 0.95,
+                    "methodological_quality": 0.95,
+                    "neutrality": 0.95,
+                    "clarity": 0.9,
+                    "option_verdicts": [],
+                    "issues": [],
+                }
+            )
+            continue
         if item["type"] in ("single_choice", "multi_choice"):
             verdicts = [
-                "supported" if option in supported else "contradicted"
+                "supported" if option["text"] in supported else "contradicted"
                 for option in item["options"]
             ]
         else:
@@ -138,6 +156,7 @@ def judge_handler(messages, kwargs):
         results.append(
             {
                 "id": item["id"],
+                "evidence_supported": True,
                 "answerable": True,
                 "neutrality": 0.95,
                 "clarity": 0.9,
@@ -281,6 +300,11 @@ class TestValidate(unittest.TestCase):
         self.assertTrue(evidence_matches(EVIDENCE, PAGE_TEXT))
         self.assertFalse(evidence_matches("Такого текста нет", PAGE_TEXT))
         self.assertFalse(evidence_matches("", PAGE_TEXT))
+
+    def test_evidence_matches_ignores_punctuation_and_spacing(self):
+        page = "Формула: NPS = A − B."
+        self.assertNotIn("NPS A B", page)
+        self.assertTrue(evidence_matches("NPS A B", page))
 
     def test_valid_single_question(self):
         question = self._question(
@@ -450,8 +474,19 @@ class TestPipeline(unittest.TestCase):
         self.assertEqual(result.concepts[0].term, "NPS")
         self.assertEqual(result.meta["generated"], 4)
         self.assertEqual(result.meta["selected"], 4)
+        self.assertEqual(result.schema_version, 2)
+        self.assertEqual(len(result.sources.chunks), 1)
+        self.assertEqual(len(result.sources.pages), 1)
+        for question in result.questions:
+            self.assertTrue(question.evidence_refs)
+            self.assertEqual(question.review_status, "reviewed")
 
         parsed = json.loads(result.to_json())
+        self.assertEqual(parsed["schema_version"], 2)
+        self.assertEqual(len(parsed["sources"]["chunks"]), 1)
+        source_chunk = parsed["sources"]["chunks"][0]
+        for key in ("char_count", "page_start", "page_end", "pages"):
+            self.assertIn(key, source_chunk)
         self.assertEqual(len(parsed["questions"]), 4)
         self.assertEqual(parsed["questions"][0]["page_refs"], [1])
 
@@ -491,6 +526,13 @@ class TestPipeline(unittest.TestCase):
         )
         result = analyze_document(make_result(), config=config, client=client)
         self.assertEqual(len(result.questions), 1)
+        judge_calls = [
+            messages
+            for messages in client.calls
+            if "Проверь каждый вопрос" in messages[-1]["content"]
+        ]
+        self.assertEqual(judge_calls, [])
+        self.assertEqual(result.questions[0].review_status, "not_requested")
 
 
 if __name__ == "__main__":

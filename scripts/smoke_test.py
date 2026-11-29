@@ -113,6 +113,7 @@ def check_pipeline():
 
     config = AnalysisConfig(
         mode="marketing",
+        purpose="survey",
         total_questions=2,
         mix={"single_choice": 1, "multi_choice": 1},
         max_chunks=1,
@@ -121,14 +122,18 @@ def check_pipeline():
     result = analyze_pdf(ROOT / "documents/sample_marketing.pdf", config=config)
     if not result.questions:
         raise RuntimeError("pipeline не вернул ни одного вопроса")
+    if result.schema_version != 2 or not result.sources.chunks:
+        raise RuntimeError("нет schema_version=2 или SourceBundle.chunks")
     for question in result.questions:
-        if not question.page_refs:
-            raise RuntimeError(f"{question.id}: нет page_refs")
+        if not question.page_refs or not question.evidence_refs:
+            raise RuntimeError(f"{question.id}: нет page_refs/evidence_refs")
         if question.type in ("single_choice", "multi_choice") and not question.options:
             raise RuntimeError(f"{question.id}: нет вариантов ответа")
+        if any(option.is_correct is not None for option in question.options):
+            raise RuntimeError(f"{question.id}: survey содержит is_correct")
     parsed = json.loads(result.to_json())
-    if not parsed.get("questions"):
-        raise RuntimeError("to_json() не содержит вопросов")
+    if not parsed.get("questions") or not parsed.get("sources", {}).get("pages"):
+        raise RuntimeError("to_json() не содержит вопросы и исходные страницы")
     return f"{len(result.questions)} вопросов, meta.usage={result.meta.get('usage')}"
 
 

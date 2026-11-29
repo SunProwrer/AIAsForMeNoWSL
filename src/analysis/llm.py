@@ -237,8 +237,13 @@ class LLMClient:
                 self._track_usage(parsed.get("usage", {}))
                 choice = parsed["choices"][0]
                 content = choice.get("message", {}).get("content") or ""
+                finish = choice.get("finish_reason")
+                if finish == "length":
+                    raise LLMError(
+                        "Ответ модели обрезан (finish_reason='length'). "
+                        "Увеличьте max_tokens."
+                    )
                 if not content.strip():
-                    finish = choice.get("finish_reason")
                     raise LLMError(
                         "Модель вернула пустой content "
                         f"(finish_reason={finish!r}). Увеличьте max_tokens."

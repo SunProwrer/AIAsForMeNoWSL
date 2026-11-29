@@ -17,8 +17,15 @@ def normalize_whitespace(text: str) -> str:
 
 
 def normalize_text(text: str) -> str:
-    """Нормализовать текст для сравнения: lowercase, без пунктуации."""
-    return _NON_WORD_RE.sub("", normalize_whitespace(text).lower())
+    """Нормализовать текст: Unicode casefold, без пунктуации.
+
+    Пробелы схлопываются повторно после удаления пунктуации, иначе
+    ``"NPS = A"`` и ``"NPS A"`` дают разное число пробелов. Casefold также
+    используется при построении offsets evidence, чтобы нормализация цитаты и
+    источника совпадала для Unicode.
+    """
+    cleaned = _NON_WORD_RE.sub("", normalize_whitespace(text).casefold())
+    return normalize_whitespace(cleaned)
 
 
 def select_evenly(items: Sequence[T], limit: int) -> list[T]:

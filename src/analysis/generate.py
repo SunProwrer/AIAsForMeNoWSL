@@ -7,7 +7,7 @@ import random
 from dataclasses import dataclass, field
 
 from .llm import ChatClient
-from .models import AnswerOption, Chunk, Question, QuestionType
+from .models import AnswerOption, Chunk, Question, QuestionPurpose, QuestionType
 from .prompts import build_generation_prompt
 from .utils import select_evenly
 
@@ -44,6 +44,7 @@ class GenerationConfig:
     seed: int = 0
     max_tokens: int = 3500
     temperature: float = 0.4
+    purpose: QuestionPurpose = "knowledge_check"
 
 
 def _make_slots(
@@ -58,24 +59,41 @@ def _make_slots(
         mix = {"single_choice": 1}
         mix_total = 1
 
+    weighted = [
+        (question_type, count)
+        for question_type, count in mix.items()
+        if count > 0
+    ]
+    exact = [
+        (question_type, total * count / mix_total)
+        for question_type, count in weighted
+    ]
+    quotas = {
+        question_type: int(value) for question_type, value in exact
+    }
+    remaining = total - sum(quotas.values())
+    remainder_order = sorted(
+        exact,
+        key=lambda item: item[1] - int(item[1]),
+        reverse=True,
+    )
+    for index in range(remaining):
+        question_type = remainder_order[index % len(remainder_order)][0]
+        quotas[question_type] += 1
+
     slots: list[QuestionType] = []
-    for question_type, count in mix.items():
-        if count <= 0:
-            continue
-        scaled = round(total * count / mix_total)
-        slots.extend([question_type] * max(0, scaled))
-
-    # Подгоняем длину: убираем лишние или добавляем single_choice
-    slots = slots[:total]
-    while len(slots) < total:
-        slots.append("single_choice")
-
+    for question_type, _ in weighted:
+        slots.extend([question_type] * quotas[question_type])
     random.Random(seed).shuffle(slots)
     return slots
 
 
 def _parse_questions(
-    data: dict, chunk: Chunk, question_type: QuestionType, limit: int
+    data: dict,
+    chunk: Chunk,
+    question_type: QuestionType,
+    limit: int,
+    purpose: QuestionPurpose,
 ) -> list[Question]:
     """Преобразовать ответ LLM в модели Question."""
     raw_questions = data.get("questions")
@@ -86,37 +104,60 @@ def _parse_questions(
     for raw in raw_questions[:limit]:
         if not isinstance(raw, dict):
             continue
-        text = str(raw.get("text", "")).strip()
-        if not text:
+        raw_text = raw.get("text")
+        if not isinstance(raw_text, str) or not raw_text.strip():
             continue
+        text = raw_text.strip()
+        parse_errors: list[str] = []
 
         options: list[AnswerOption] = []
-        raw_options = raw.get("options")
-        if isinstance(raw_options, list):
-            for index, raw_option in enumerate(raw_options, start=1):
-                if not isinstance(raw_option, dict):
-                    continue
-                option_text = str(raw_option.get("text", "")).strip()
-                if not option_text:
-                    continue
-                options.append(
-                    AnswerOption(
-                        id=f"o{index}",
-                        text=option_text,
-                        is_correct=bool(raw_option.get("is_correct", False)),
-                    )
+        raw_options = raw.get("options", [])
+        if not isinstance(raw_options, list):
+            parse_errors.append("options должен быть списком")
+            raw_options = []
+        for index, raw_option in enumerate(raw_options, start=1):
+            if not isinstance(raw_option, dict):
+                parse_errors.append(f"вариант {index} должен быть объектом")
+                continue
+            raw_option_text = raw_option.get("text")
+            if not isinstance(raw_option_text, str) or not raw_option_text.strip():
+                parse_errors.append(f"вариант {index}: text должен быть строкой")
+                continue
+            raw_correct = raw_option.get("is_correct")
+            if raw_correct is not None and type(raw_correct) is not bool:
+                parse_errors.append(
+                    f"вариант {index}: is_correct должен быть boolean или null"
                 )
+                raw_correct = None
+            options.append(
+                AnswerOption(
+                    id=f"o{index}",
+                    text=raw_option_text.strip(),
+                    is_correct=raw_correct,
+                )
+            )
 
         scale = raw.get("scale")
         if not isinstance(scale, dict):
+            if scale is not None:
+                parse_errors.append("scale должен быть объектом или null")
             scale = None
 
-        rubric = [
-            str(value).strip()
-            for value in raw.get("rubric", [])
-            if str(value).strip()
-        ] if isinstance(raw.get("rubric"), list) else []
+        raw_rubric = raw.get("rubric", [])
+        if not isinstance(raw_rubric, list):
+            parse_errors.append("rubric должен быть списком")
+            raw_rubric = []
+        rubric: list[str] = []
+        for index, value in enumerate(raw_rubric, start=1):
+            if not isinstance(value, str) or not value.strip():
+                parse_errors.append(f"rubric[{index}] должен быть строкой")
+                continue
+            rubric.append(value.strip())
 
+        raw_evidence = raw.get("evidence", "")
+        if not isinstance(raw_evidence, str):
+            parse_errors.append("evidence должен быть строкой")
+            raw_evidence = ""
         questions.append(
             Question(
                 id="",
@@ -124,10 +165,12 @@ def _parse_questions(
                 text=text,
                 page_refs=list(chunk.pages),
                 chunk_id=chunk.id,
-                evidence=str(raw.get("evidence", "")).strip(),
+                purpose=purpose,
+                evidence=raw_evidence.strip(),
                 options=options,
                 scale=scale,
                 rubric=rubric,
+                parse_errors=parse_errors,
             )
         )
     return questions
@@ -144,6 +187,7 @@ def generate_for_chunk(
     topics: list[str] | None = None,
     max_tokens: int = 3500,
     temperature: float = 0.4,
+    purpose: QuestionPurpose = "knowledge_check",
 ) -> list[Question]:
     """Сгенерировать вопросы одного типа по одному чанку.
 
@@ -160,6 +204,7 @@ def generate_for_chunk(
         language=language,
         chunk=chunk,
         topics=topics,
+        purpose=purpose,
     )
     budgets = [max_tokens, min(max_tokens * 2, 6000)]
 
@@ -198,12 +243,13 @@ def generate_for_chunk(
                             topics=topics,
                             max_tokens=budgets[-1],
                             temperature=temperature,
+                            purpose=purpose,
                         )
                     )
                 return results
             return []
 
-        return _parse_questions(data, chunk, question_type, count)
+        return _parse_questions(data, chunk, question_type, count, purpose)
 
     return []
 
@@ -261,6 +307,7 @@ def generate_questions(
                 topics=topics_by_chunk.get(chunk_id),
                 max_tokens=config.max_tokens,
                 temperature=config.temperature,
+                purpose=config.purpose,
             )
         )
 

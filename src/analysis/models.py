@@ -8,7 +8,11 @@ from typing import Literal
 
 QuestionType = Literal["single_choice", "multi_choice", "scale", "open"]
 QuestionMode = Literal["marketing", "sociology"]
+QuestionPurpose = Literal["knowledge_check", "survey"]
 OptionVerdict = Literal["supported", "contradicted", "unclear"]
+EvidenceMatchType = Literal["exact", "normalized"]
+CoordinateSpace = Literal["raw_text", "page_text"]
+ReviewStatus = Literal["not_requested", "pending", "reviewed", "failed"]
 
 
 @dataclass(frozen=True)
@@ -32,6 +36,25 @@ class PageSpan:
             "char_start": self.char_start,
             "char_end": self.char_end,
         }
+
+
+@dataclass(frozen=True)
+class EvidenceRef:
+    """Точное расположение evidence в тексте одной страницы.
+
+    Смещения относятся к тексту, указанному в ``coordinate_space``: исходному
+    ``raw_text`` текстового слоя или ``page_text`` (в том числе OCR).
+    """
+
+    page_number: int
+    char_start: int
+    char_end: int
+    coordinate_space: CoordinateSpace
+    match_type: EvidenceMatchType
+
+    def to_dict(self) -> dict:
+        """Преобразовать ссылку в словарь."""
+        return asdict(self)
 
 
 @dataclass
@@ -89,6 +112,35 @@ class Chunk:
 
 
 @dataclass
+class SourcePage:
+    """Текст страницы, в координатах которого заданы evidence refs."""
+
+    page_number: int
+    text: str
+    source: str
+    coordinate_space: CoordinateSpace
+
+    def to_dict(self) -> dict:
+        """Преобразовать страницу источника в словарь."""
+        return asdict(self)
+
+
+@dataclass
+class SourceBundle:
+    """Использованные чанки и страницы для восстановления evidence."""
+
+    chunks: list[Chunk] = field(default_factory=list)
+    pages: list[SourcePage] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        """Преобразовать источники в словарь."""
+        return {
+            "chunks": [chunk.to_dict() for chunk in self.chunks],
+            "pages": [page.to_dict() for page in self.pages],
+        }
+
+
+@dataclass
 class Topic:
     """Тема документа.
 
@@ -141,13 +193,13 @@ class AnswerOption:
     Attributes:
         id: Идентификатор варианта.
         text: Текст варианта.
-        is_correct: Является ли вариант правильным.
-        verdict: Результат проверки по тексту (для дистракторов и верных).
+        is_correct: Правильность для knowledge_check; None для survey.
+        verdict: Результат проверки по тексту для knowledge_check.
     """
 
     id: str
     text: str
-    is_correct: bool
+    is_correct: bool | None = None
     verdict: OptionVerdict | None = None
 
     def to_dict(self) -> dict:
@@ -165,7 +217,9 @@ class Question:
         text: Формулировка вопроса.
         page_refs: Страницы, к которым относится вопрос.
         chunk_id: Чанк-источник.
-        evidence: Дословная цитата из текста, обосновывающая вопрос.
+        purpose: Проверка знания документа или исследовательский опрос.
+        evidence: Цитата, обосновывающая ответ или тему вопроса.
+        evidence_refs: Точные положения evidence в исходных страницах.
         options: Варианты ответа (для single/multi).
         scale: Параметры шкалы (для scale).
         rubric: Критерии оценки (для open).
@@ -173,6 +227,8 @@ class Question:
         scores: Оценки качества (grounding, neutrality, clarity и т.п.).
         issues: Найденные проблемы.
         valid: Прошёл ли вопрос проверки и может попасть в результат.
+        review_status: Состояние проверки LLM-судьёй.
+        parse_errors: Ошибки схемы в исходном ответе генератора.
     """
 
     id: str
@@ -188,6 +244,10 @@ class Question:
     scores: dict[str, float] = field(default_factory=dict)
     issues: list[str] = field(default_factory=list)
     valid: bool = True
+    purpose: QuestionPurpose = "knowledge_check"
+    evidence_refs: list[EvidenceRef] = field(default_factory=list)
+    review_status: ReviewStatus = "not_requested"
+    parse_errors: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         """Преобразовать вопрос в словарь."""
@@ -200,10 +260,12 @@ class QuestionSet:
 
     Attributes:
         document: Метаданные документа (file_name, pages).
+        schema_version: Версия публичного JSON-контракта.
+        sources: Использованные чанки и исходные тексты страниц.
         questions: Отобранные вопросы.
         topics: Темы документа.
         concepts: Ключевые понятия.
-        meta: Режим, модель, версия промптов, пороги и т.п.
+        meta: Режим, назначение, модель, версия промптов и usage.
     """
 
     document: dict
@@ -211,10 +273,20 @@ class QuestionSet:
     topics: list[Topic] = field(default_factory=list)
     concepts: list[Concept] = field(default_factory=list)
     meta: dict = field(default_factory=dict)
+    schema_version: int = 2
+    sources: SourceBundle = field(default_factory=SourceBundle)
 
     def to_dict(self) -> dict:
-        """Преобразовать результат в словарь."""
-        return asdict(self)
+        """Преобразовать результат, сохранив вычисляемые поля источников."""
+        return {
+            "document": dict(self.document),
+            "questions": [question.to_dict() for question in self.questions],
+            "topics": [topic.to_dict() for topic in self.topics],
+            "concepts": [concept.to_dict() for concept in self.concepts],
+            "meta": dict(self.meta),
+            "schema_version": self.schema_version,
+            "sources": self.sources.to_dict(),
+        }
 
     def to_json(self, **kwargs) -> str:
         """Сериализовать результат в JSON-строку.
