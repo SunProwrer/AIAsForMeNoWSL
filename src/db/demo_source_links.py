@@ -1,9 +1,3 @@
-"""Демонстрация задачи #24, все изменения в PostgreSQL откатываются.
-
-Запуск из корня: python3 -m src.db.demo_source_links
-Не вызывает LLM и не читает реальные PDF.
-"""
-
 import json
 from uuid import uuid4
 

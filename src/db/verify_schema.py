@@ -1,9 +1,3 @@
-"""Сверить ORM-модели с реально созданными таблицами в PostgreSQL.
-
-Запуск из корня проекта: python -m src.db.verify_schema
-Ничего не создаёт и не изменяет в БД.
-"""
-
 from sqlalchemy import inspect
 
 from .connection import engine

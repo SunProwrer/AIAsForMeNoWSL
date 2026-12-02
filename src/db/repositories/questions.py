@@ -1,10 +1,3 @@
-"""CRUD для банка вопросов (задача #22).
-
-Все функции принимают уже открытую SQLAlchemy Session и НЕ вызывают commit().
-Вызывающий код управляет транзакцией через session_scope() из connection.py.
-Это позволяет объединять несколько операций в одну атомарную транзакцию.
-"""
-
 from collections.abc import Sequence
 from typing import Any
 

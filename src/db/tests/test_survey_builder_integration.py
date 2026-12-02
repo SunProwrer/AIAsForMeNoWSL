@@ -1,11 +1,3 @@
-"""Интеграционные тесты для уже работающей БД v2.
-
-Запуск из корня проекта:
-RUN_DB_TESTS=1 python3 -m pytest -q tests/test_survey_builder_integration.py
-
-Тесты используют транзакцию и всегда откатывают тестовые данные.
-"""
-
 import os
 
 import pytest

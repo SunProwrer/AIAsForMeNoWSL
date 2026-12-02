@@ -1,9 +1,3 @@
-"""Безопасное демонстрационное использование CRUD.
-
-По умолчанию ROLLBACK: оставляет БД без изменений.
-С --commit тестовые записи сохраняются: python -m src.db.demo_crud --commit
-"""
-
 import argparse
 
 from .connection import SessionLocal

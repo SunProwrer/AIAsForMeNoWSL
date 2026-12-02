@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 import pymupdf as fitz  # noqa: E402
 from src.ocr.render import render_page  # noqa: E402
 
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"
 TEXT = (
     "Извлечение текста из PDF документов. "
     "OCR распознаёт отсканированные страницы. "
@@ -55,7 +55,7 @@ def _text_page(doc: fitz.Document, text: str, fontsize: int = 20) -> fitz.Page:
         text,
         fontsize=fontsize,
         fontfile=FONT,
-        fontname="dejavu",
+        fontname="custom_cyrillic",
     )
     return page
 

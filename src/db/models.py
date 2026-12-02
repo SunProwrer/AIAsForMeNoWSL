@@ -1,10 +1,3 @@
-"""SQLAlchemy 2.x ORM-модели для УЖЕ СОЗДАННОЙ PostgreSQL-схемы v2.
-
-Источник истины: schema_postgresql_v2.sql (18 таблиц).
-ВАЖНО: файл НЕ вызывает metadata.create_all(), не изменяет структуру БД.
-Ограничения CHECK, триггеры и индексы существуют в PostgreSQL и остаются действовать.
-"""
-
 from datetime import datetime
 from decimal import Decimal
 from typing import Any

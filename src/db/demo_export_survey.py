@@ -1,11 +1,3 @@
-"""Демонстрация задачи #23: создать вопросы в транзакции, экспортировать и откатить.
-
-Из корня проекта:
-    python3 -m src.db.demo_export_survey --out exports/demo_survey.txt
-
-TXT сохраняется на диске; тестовые записи из PostgreSQL всегда откатываются.
-"""
-
 import argparse
 from pathlib import Path
 

@@ -1,5 +1,3 @@
-"""Тесты на реальном PostgreSQL, откат в конце. RUN_DB_TESTS=1 python3 -m pytest ..."""
-
 import os
 import uuid
 from types import SimpleNamespace

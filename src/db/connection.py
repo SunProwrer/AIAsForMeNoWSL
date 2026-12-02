@@ -1,9 +1,3 @@
-"""Подключение потока C к PostgreSQL из src/db/docker-compose.yml.
-
-Переменные считываются из src/db/.env, рядом с этим файлом.
-Код НЕ создаёт таблицы: schema_postgresql_v2.sql уже выполнился в Docker.
-"""
-
 from collections.abc import Iterator
 from contextlib import contextmanager
 import os

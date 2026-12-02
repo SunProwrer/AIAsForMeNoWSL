@@ -1,9 +1,3 @@
-"""CLI для экспорта уже сохранённого опросника в TXT.
-
-Из корня проекта:
-    python3 -m src.db.export_survey --survey-id 1 --out exports/survey_1.txt
-"""
-
 import argparse
 
 from .connection import SessionLocal

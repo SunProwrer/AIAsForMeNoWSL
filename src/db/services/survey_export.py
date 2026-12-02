@@ -1,12 +1,3 @@
-"""Задача #23: экспорт собранного опросника в UTF-8 TXT.
-
-Использует get_survey_structure() из задачи #21 и существующую ORM-модель
-Question (только для параметров шкалы). БД не изменяет, commit() не вызывает.
-
-В TXT намеренно не публикуются правильные ответы, rubric, LLM-метрики и
-цитаты источников: это анкета для респондента, не отчёт о генерации.
-"""
-
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any

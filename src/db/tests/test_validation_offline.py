@@ -1,5 +1,3 @@
-"""Проверки бизнес-валидации без БД."""
-
 from unittest.mock import Mock
 import pytest
 

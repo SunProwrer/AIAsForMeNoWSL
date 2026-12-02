@@ -1,5 +1,3 @@
-"""Показать источники существующего вопроса из PostgreSQL."""
-
 import argparse
 import json
 

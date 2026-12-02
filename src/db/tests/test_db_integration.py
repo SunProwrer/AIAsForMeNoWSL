@@ -1,9 +1,3 @@
-"""Интеграционный тест (ТОЛЬКО при RUN_DB_TESTS=1).
-
-Вся запись выполняется в одной транзакции и в конце откатывается.
-Запуск из корня: RUN_DB_TESTS=1 python -m pytest -q tests/test_db_integration.py
-"""
-
 import os
 import pytest
 

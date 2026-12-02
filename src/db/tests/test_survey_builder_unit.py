@@ -1,5 +1,3 @@
-"""Unit-тесты работы с порядком без подключения к PostgreSQL."""
-
 from types import SimpleNamespace
 from unittest.mock import Mock
 

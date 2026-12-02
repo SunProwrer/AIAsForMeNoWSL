@@ -1,5 +1,3 @@
-"""Быстрые тесты привязки — без PostgreSQL и вызовов LLM."""
-
 import pytest
 from src.db.services.source_links import evidence_status, _normalize
 

@@ -1,5 +1,3 @@
-"""Тесты только форматирования TXT: PostgreSQL не требуется."""
-
 import pytest
 from src.db.services.survey_export import render_survey_text, _atomic_write
 

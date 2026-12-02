@@ -1,8 +1,3 @@
-"""Регрессионный тест: scale_config=None должен храниться как SQL NULL.
-
-Запуск из корня проекта: python3 -m pytest -q tests/test_question_json_null.py
-"""
-
 from sqlalchemy.dialects import postgresql
 from src.db.models import Question
 

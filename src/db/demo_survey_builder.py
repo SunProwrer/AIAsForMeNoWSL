@@ -1,9 +1,3 @@
-"""Демонстрация сборки опроса (задача #21).
-
-Запуск: python3 -m src.db.demo_survey_builder
-По умолчанию ROLLBACK; --commit сохраняет пример в БД.
-"""
-
 import argparse
 import json
 

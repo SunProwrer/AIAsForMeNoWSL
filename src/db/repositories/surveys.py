@@ -1,5 +1,3 @@
-"""CRUD для опросников и секций (задача #22; базовые операции #21)."""
-
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 

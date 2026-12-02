@@ -1,5 +1,3 @@
-"""Оффлайн-проверка ORM-схемы; сервер PostgreSQL не нужен."""
-
 from sqlalchemy import inspect
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import configure_mappers

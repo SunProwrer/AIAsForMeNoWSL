@@ -1,5 +1,3 @@
-"""Интеграционный тест задачи #23 на текущей PostgreSQL (ROLLBACK)."""
-
 import os
 import pytest
 
