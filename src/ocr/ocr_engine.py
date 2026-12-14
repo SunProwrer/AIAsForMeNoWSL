@@ -2,9 +2,37 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 from PIL import Image
 
 import pytesseract
+
+
+def _configure_tesseract() -> None:
+    """Найти Tesseract в стандартных каталогах Windows, если он не в PATH."""
+    if pytesseract.pytesseract.tesseract_cmd != "tesseract":
+        return
+    candidates = [
+        Path(os.environ.get("LOCALAPPDATA", ""))
+        / "Programs" / "Tesseract-OCR" / "tesseract.exe",
+        Path(r"C:\Users\Public\Tesseract-OCR\tesseract.exe"),
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+        / "Tesseract-OCR" / "tesseract.exe",
+        Path(os.environ.get("ProgramFiles(x86)", ""))
+        / "Tesseract-OCR" / "tesseract.exe",
+    ]
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                pytesseract.pytesseract.tesseract_cmd = str(candidate)
+                return
+        except OSError:
+            continue
+
+
+_configure_tesseract()
 
 
 class OcrEngineError(RuntimeError):

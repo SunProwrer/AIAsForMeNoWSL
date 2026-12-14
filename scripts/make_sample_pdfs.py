@@ -16,7 +16,31 @@ sys.path.insert(0, str(ROOT))
 import pymupdf as fitz  # noqa: E402
 from src.ocr.render import render_page  # noqa: E402
 
-FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"
+FONT_CANDIDATES = [
+    # macOS
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "/Library/Fonts/Arial.ttf",
+    "/System/Library/Fonts/Arial.ttf",
+    # Windows
+    r"C:\Windows\Fonts\arial.ttf",
+    r"C:\Windows\Fonts\segoeui.ttf",
+    r"C:\Windows\Fonts\calibri.ttf",
+    # Linux
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/truetype/msttcorefonts/Arial.ttf",
+]
+
+
+def _find_font() -> str | None:
+    """Найти системный шрифт с кириллицей (macOS / Windows / Linux)."""
+    for candidate in FONT_CANDIDATES:
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
+FONT = _find_font()
 TEXT = (
     "Извлечение текста из PDF документов. "
     "OCR распознаёт отсканированные страницы. "
@@ -50,13 +74,15 @@ SOCIOLOGY = (
 
 def _text_page(doc: fitz.Document, text: str, fontsize: int = 20) -> fitz.Page:
     page = doc.new_page()
-    page.insert_textbox(
-        fitz.Rect(72, 72, 523, 770),
-        text,
-        fontsize=fontsize,
-        fontfile=FONT,
-        fontname="custom_cyrillic",
-    )
+    rect = fitz.Rect(72, 72, 523, 770)
+    if FONT:
+        page.insert_textbox(
+            rect, text, fontsize=fontsize, fontfile=FONT,
+            fontname="custom_cyrillic",
+        )
+    else:
+        # Fallback: встроенный шрифт (только латиница, без кириллицы).
+        page.insert_textbox(rect, text, fontsize=fontsize, fontname="helv")
     return page
 
 

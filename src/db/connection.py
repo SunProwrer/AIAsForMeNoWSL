@@ -12,6 +12,10 @@ from sqlalchemy.orm import Session, sessionmaker
 # Не зависит от того, из какой директории запускается Python.
 ENV_PATH = Path(__file__).resolve().with_name(".env")
 load_dotenv(dotenv_path=ENV_PATH, override=False)
+# Запасной вариант — общий .env в корне проекта.
+_ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
+if _ROOT_ENV.is_file():
+    load_dotenv(dotenv_path=_ROOT_ENV, override=False)
 
 
 def _required_env(name: str) -> str:

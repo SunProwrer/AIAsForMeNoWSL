@@ -360,10 +360,126 @@ src/analysis/
   pipeline.py            SourceBundle, сквозной pipeline и CLI
   models.py              QuestionSet, EvidenceRef, SourceBundle и другие модели
   llm.py                 OpenAI-совместимый клиент
+src/gui/                 графический интерфейс (Tkinter)
+  app.py                 главное окно, разделы, фоновые операции
+  widgets.py             кнопки, бейджи, чипы, переключатели, скролл
+  icons.py               векторные иконки (Pillow)
+  theme.py               палитра, шрифты, отступы
+src/db/                  PostgreSQL: модели, схема v2, репозитории, сервисы
+run_gui.py               запуск графического интерфейса
 scripts/                 демо-PDF и smoke
 tests/                   unit- и контрактные тесты
 documents/               локальные PDF (gitignored)
+exports/                 сохранённые опросы и TXT (gitignored)
 ```
+
+## Установка на Windows
+
+1. Python 3.10+ и виртуальное окружение:
+
+   ```powershell
+   python -m venv venv
+   venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
+
+2. Tesseract OCR (для сканов). Подойдёт установщик UB-Mannheim или портативная
+   раскладка. Программа сама ищет `tesseract.exe` в `PATH` и стандартных
+   каталогах, включая `C:\Users\Public\Tesseract-OCR` (путь без кириллицы —
+   Tesseract не работает с не-ASCII путями) и `%LOCALAPPDATA%\Programs\Tesseract-OCR`.
+   Нужны языковые пакеты `rus` и `eng`.
+
+3. LLM: скопируйте `.env.example` в `.env` и заполните `LLM_BASE_URL`,
+   `LLM_MODEL`, `LLM_API_KEY` (см. «Настройка LLM»). Для OpenCode Go
+   используется базовый URL `https://opencode.ai/inference/go/openai/v1`.
+
+4. PostgreSQL (необязательно, для сохранения в БД) — см. раздел «PostgreSQL».
+
+## Графический интерфейс (Tkinter)
+
+Запуск из корня проекта:
+
+```powershell
+venv\Scripts\python.exe run_gui.py
+```
+
+Разделы в левом меню:
+
+- **Документ** — выбор PDF (зона загрузки или «Сменить»), параметры
+  распознавания (языки OCR, включение OCR, предобработка: оттенки серого,
+  шумоподавление, бинаризация, выравнивание), кнопка «Распознать».
+  После обработки показываются статистика, миниатюра страницы, извлечённый
+  текст и навигация по страницам (стрелки или ввод номера и `Enter`).
+- **Вопросы** — настройка генерации: область (маркетинг/социология),
+  назначение (проверка знаний/опрос), количество вопросов (поле ввода, 1–50),
+  язык, LLM-судья. После генерации вопросы показываются карточками: тип,
+  назначение, страницы, варианты ответа (правильные отмечены ✓), шкала,
+  критерии, цитата-обоснование.
+  - Редактор: кнопки ↑ / ↓ (порядок), 🗑 (удалить), двойной клик по тексту
+    вопроса или варианта — редактирование.
+  - «Сохранить вопросы» — экспорт в JSON (`QuestionSet`) или TXT.
+  - «В библиотеку» — сохранить в `exports/<имя>_questions.json`.
+  - «В базу данных» — сохранить запуск в PostgreSQL.
+- **Библиотека** — две секции: запуски из PostgreSQL (кнопки «Открыть» и
+  «Создать опрос») и файлы из `exports/`.
+- **История** — загруженные PDF из `documents/`; при загрузке файл
+  копируется туда, кнопка «Открыть» возвращает его в работу.
+
+Внизу окна — статус-бар: текущее состояние слева и прогресс-бар распознавания
+справа. Обработка и генерация выполняются в фоновых потоках, интерфейс не
+зависает. «Создать опрос» создаёт опрос в БД с одной секцией и выгружает его
+в `exports/<имя>_survey.txt`.
+
+## PostgreSQL
+
+Схема и сервисы БД — в `src/db/` (`schema_postgresql_v2.sql`, `README.md`).
+Параметры подключения задаются в `.env` в корне проекта (или в `src/db/.env`):
+
+```dotenv
+POSTGRES_HOST=127.0.0.1
+POSTGRES_PORT=5433
+POSTGRES_USER=survey_user
+POSTGRES_PASSWORD=...
+POSTGRES_DB=survey_builder
+```
+
+Проверка подключения:
+
+```bash
+python -m src.db.connection
+```
+
+### Быстрый запуск через Docker
+
+```bash
+cd src/db
+docker compose up -d
+```
+
+### Портативный PostgreSQL без Docker и прав администратора
+
+Бинарники PostgreSQL 16 распаковываются в `C:\Users\Public\pgsql`, затем:
+
+```powershell
+$bin = "C:\Users\Public\pgsql\pgsql\bin"
+& "$bin\initdb.exe" -D "C:\Users\Public\pgsql\data" -U postgres -E UTF8 --auth=trust
+# в postgresql.conf выставить port = 5433
+& "$bin\pg_ctl.exe" -D "C:\Users\Public\pgsql\data" -l "C:\Users\Public\pgsql\postgres.log" -o "-p 5433" start
+& "$bin\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "CREATE ROLE survey_user LOGIN PASSWORD 'survey_pass';"
+& "$bin\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "CREATE DATABASE survey_builder OWNER survey_user;"
+& "$bin\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -d survey_builder -f src\db\schema_postgresql_v2.sql
+# сделать survey_user владельцем таблиц и последовательностей (иначе он их не видит):
+#   ALTER TABLE public.<t> OWNER TO survey_user   (для каждой таблицы и sequence из pg_tables/pg_sequences)
+#   GRANT USAGE, CREATE ON SCHEMA public TO survey_user;
+```
+
+После перезагрузки компьютера сервер нужно запустить снова командой `pg_ctl ... start`.
+
+Если БД недоступна, приложение продолжает работать: «Библиотека» показывает
+сообщение о недоступности, файлы из `exports/` остаются доступными.
+
+В GUI кнопка «В базу данных» сохраняет сгенерированный набор вопросов
+(`import_analysis_result`), «Библиотека» показывает сохранённые запуски и
+позволяет открыть их или создать опрос (`survey_builder` + экспорт TXT).
 
 ## Производительность и стоимость
 
@@ -397,6 +513,4 @@ documents/               локальные PDF (gitignored)
   долю удалённого текста. Таймаут и общий лимит OCR-страниц не настроены.
 - Источники содержат текст документа. При работе с конфиденциальными PDF их
   нужно защищать так же, как исходные файлы и отправляемые LLM-фрагменты.
-- БД и миграции в репозитории отсутствуют. При интеграции `is_correct` для
-  survey следует хранить как nullable, а `schema_version` и `purpose` —
-  сохранять вместе с вопросами.
+
