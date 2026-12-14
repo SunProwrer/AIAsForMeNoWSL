@@ -62,6 +62,9 @@ tesseract --version
 tesseract --list-langs   # должны быть eng, rus
 ```
 
+Пошаговая инструкция для WSL (Ubuntu), а также установка на Windows и описание
+графического интерфейса — в корневом `README.md`.
+
 ## Настройка LLM
 
 Нужен OpenAI-совместимый API. Пример для OpenCode Go:
@@ -154,10 +157,13 @@ python scripts/make_sample_pdfs.py
 ## Тесты
 
 ```bash
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests -v   # 123 теста, OK
+python -m pytest -q                       # tests/ + src/db/tests/
 ```
 
-В исходном архиве потоков A/B было **87 тестов**. Тесты этапа анализа не ходят в сеть — используют `FakeLLM`. Для потока C добавлены отдельные тесты, в том числе интеграционные с PostgreSQL (см. ниже).
+В исходном архиве потоков A/B было **87 тестов**. Тесты этапа анализа не ходят в сеть — используют `FakeLLM`. Для потока C добавлены отдельные тесты в `src/db/tests/` (запускаются через `pytest`), в том числе интеграционные с PostgreSQL (см. ниже). Дублирующиеся модули `tests/test_survey_export_*` и `src/db/tests/test_survey_export_*` собираются через `--import-mode=importlib` (задано в `pytest.ini`), поэтому `pytest -q` из корня работает без ошибок.
+
+Тестовый набор PDF (`tests/test_sample_pdfs.py`) проверяет генерацию и распознавание `text.pdf`, `scan.pdf`, `mixed.pdf`, `sample_marketing.pdf`, `sample_sociology.pdf`; юнит-тесты логики GUI — в `tests/test_gui_logic.py`.
 
 Быстрая проверка окружения:
 
@@ -181,11 +187,9 @@ src/
     pipeline.py            сквозной конвейер и CLI
     llm.py                 клиент OpenAI-совместимого API
   db/
-    .env                   настройки PostgreSQL (не хранить в Git)
     docker-compose.yml     PostgreSQL в Docker
     schema_postgresql_v2.sql
     smoke_test.sql
-    requirements-db.txt
     connection.py          подключение и транзакции SQLAlchemy
     models.py              ORM-модели 18 таблиц
     verify_schema.py       сверка ORM и существующей БД
@@ -267,14 +271,13 @@ exports/                   созданные TXT-файлы (при испол�
 
 Нужны Docker Compose и запущенный Docker. Команды для БД выполняются в каталоге `src/db`, а команды Python-модулей — **из корня проекта**.
 
-1. Установить зависимости для Python-потока C (из корня проекта):
+1. Установить зависимости для Python-потока C (из корня проекта). Они уже входят в общий `requirements.txt` (включая `pytest`):
 
    ```bash
-   python3 -m pip install -r src/db/requirements-db.txt
-   python3 -m pip install pytest
+   python3 -m pip install -r requirements.txt
    ```
 
-2. Создать настройки `src/db/.env` на основе `src/db/.env.example` (если он есть), указать свои значения:
+2. Создать настройки PostgreSQL: файл `src/db/.env` (или указать те же переменные в корневом `.env` — `connection.py` читает `src/db/.env`, а при его отсутствии корневой `.env`), указать свои значения:
 
    ```dotenv
    POSTGRES_HOST=127.0.0.1
@@ -342,7 +345,7 @@ with session_scope() as db:
 
 ```bash
 python3 -m src.db.demo_crud                     # демонстрация, ROLLBACK
-RUN_DB_TESTS=1 python3 -m pytest -q tests/test_db_integration.py
+RUN_DB_TESTS=1 python3 -m pytest -q src/db/tests/test_db_integration.py
 ```
 
 Если воспроизводится ошибка ограничения `ck_question_json` при создании не-шкального вопроса, проверьте, что в `src/db/models.py` для поля `Question.scale_config` используется `JSONB(none_as_null=True)` — Python `None` должен сохраняться как SQL `NULL`.
@@ -354,8 +357,8 @@ RUN_DB_TESTS=1 python3 -m pytest -q tests/test_db_integration.py
 В текущем MVP переходы поддерживаются для **`single_choice`**, по конкретному варианту ответа, только **вперёд** в пределах одного опроса. При отсутствии подходящего правила система переходит к следующему вопросу по порядку. Ответы респондентов не сохраняются.
 
 ```bash
-python3 -m pytest -q tests/test_survey_builder_unit.py
-RUN_DB_TESTS=1 python3 -m pytest -q tests/test_survey_builder_integration.py
+python3 -m pytest -q src/db/tests/test_survey_builder_unit.py
+RUN_DB_TESTS=1 python3 -m pytest -q src/db/tests/test_survey_builder_integration.py
 python3 -m src.db.demo_survey_builder             # ROLLBACK
 ```
 
@@ -382,8 +385,8 @@ python3 -m src.db.export_survey --survey-id 1 --out exports/print.txt --no-logic
 Команды с ID `1` — пример; если демонстрация запускалась с `ROLLBACK`, такой опрос не сохранён. Экспортируются все вопросы, включённые в секции, **в том числе `draft`/`rejected`**: перед публикацией необходима проверка статуса человеком.
 
 ```bash
-python3 -m pytest -q tests/test_survey_export_unit.py
-RUN_DB_TESTS=1 python3 -m pytest -q tests/test_survey_export_integration.py
+python3 -m pytest -q src/db/tests/test_survey_export_unit.py
+RUN_DB_TESTS=1 python3 -m pytest -q src/db/tests/test_survey_export_integration.py
 ```
 
 ### Привязка вопроса к источнику (#24)
@@ -427,8 +430,8 @@ with session_scope() as db:
 Передача несовпадающих чанков отклоняется вместо создания неверных ссылок. Символьные позиции фрагментов не равны геометрическим координатам на PDF-странице; визуальная подсветка исходного PDF ещё не реализована.
 
 ```bash
-python3 -m pytest -q tests/test_source_links_unit.py
-RUN_DB_TESTS=1 python3 -m pytest -q tests/test_source_links_integration.py
+python3 -m pytest -q src/db/tests/test_source_links_unit.py
+RUN_DB_TESTS=1 python3 -m pytest -q src/db/tests/test_source_links_integration.py
 python3 -m src.db.demo_source_links
 # Для уже сохранённого вопроса:
 python3 -m src.db.show_question_sources --question-id 1

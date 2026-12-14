@@ -69,6 +69,50 @@ tesseract --version
 tesseract --list-langs   # должны быть eng и rus
 ```
 
+### Запуск в WSL (Ubuntu)
+
+Всё то же работает в WSL 2 (Ubuntu 22.04+). Пошагово:
+
+```bash
+# 1. Системные пакеты (Tesseract с русским и английским, python3-venv)
+sudo apt update
+sudo apt install -y python3 python3-venv python3-pip \
+    tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng
+
+# 2. Перейти в папку проекта.
+# Если проект лежит на диске Windows, в WSL он доступен через /mnt/c:
+cd /mnt/c/ПроектИИ/AIAsForMeNoWSL
+
+# 3. Отдельное Linux-окружение (не используйте venv от Windows — бинарники несовместимы)
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# 4. Проверка
+tesseract --version && tesseract --list-langs   # eng, rus
+python -m unittest discover -s tests
+python scripts/smoke_test.py --skip-llm
+
+# 5. Настройка LLM и запуск
+cp .env.example .env    # вписать LLM_BASE_URL, LLM_MODEL, LLM_API_KEY
+python -m src.analysis.pipeline documents/file.pdf --questions 8 --out result.json
+python run_gui.py       # GUI: нужен WSLg (Windows 11) и пакет python3-tk
+```
+
+Особенности WSL:
+
+- **Папки Windows и Linux:** `.venv/`, `documents/`, `exports/`, `.env` создаются заново
+  в Linux-окружении; `venv/` от Windows не переносите. Каталог `.venv/` уже в `.gitignore`.
+- **Tesseract** в WSL ставится из `apt`, путь к бинарнику — в `PATH`; автопоиск
+  Windows-путей (`C:\Users\Public\Tesseract-OCR`) не используется.
+- **GUI:** в Windows 11 работает через WSLg. Если `tkinter` не найден:
+  `sudo apt install python3-tk`. На Windows 10 без WSLg проще запускать
+  `run_gui.py` из Windows-версии Python (см. «Установка на Windows»).
+- **PostgreSQL:** либо `docker compose up -d` в `src/db`, либо
+  `sudo apt install postgresql` и создать БД/роль вручную; в `.env` указать
+  `POSTGRES_HOST=127.0.0.1` и `POSTGRES_PORT` вашего сервера (например, 5433).
+  Без БД приложение работает, но блок «Библиотека → База данных» будет недоступен.
+
 ## Настройка LLM
 
 ```bash
@@ -323,16 +367,22 @@ python scripts/make_sample_pdfs.py
 ```
 
 Создаются `text.pdf`, `scan.pdf`, `mixed.pdf`, `sample_marketing.pdf` и
-`sample_sociology.pdf`.
+`sample_sociology.pdf` — тестовый набор PDF (текстовый слой, скан, смешанный
+документ).
 
 Тесты:
 
 ```bash
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests -v   # 123 теста, OK
+python -m pytest -q                       # все тесты, включая src/db/tests
 ```
 
-Ожидается **108 тестов, OK**. Analysis-тесты используют FakeLLM и не требуют API.
-Tesseract-тесты локальные и могут зависеть от установленного OCR.
+Ожидается **123 теста, OK** (unittest). `python -m pytest -q` собирает также
+тесты БД из `src/db/tests/`: 168 passed, 10 skipped без PostgreSQL; с
+запущенной БД и `RUN_DB_TESTS=1` интеграционные тесты тоже проходят.
+Analysis-тесты используют FakeLLM и не требуют API.
+Tesseract-тесты и тесты PDF-набора (`tests/test_sample_pdfs.py`) локальные и
+могут зависеть от установленного OCR.
 
 Smoke:
 
